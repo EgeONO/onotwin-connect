@@ -79,6 +79,15 @@
     "password": "",
     "prefix": "onotwin"
   },
+  "database": {
+    "enabled": false,
+    "host": "<PostgreSQL sunucunuzun adresi>",
+    "port": 5432,
+    "database": "<veritabanı>",
+    "username": "",
+    "password": "",
+    "table": "onotwin_values"
+  },
   "ono": {
     "enabled": false,
     "url": "<OnoTwin sunucu adresi>",

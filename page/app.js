@@ -131,6 +131,7 @@ const EMPTY = () => ({
   local: { enabled: true, host: '127.0.0.1', port: 18883, prefix: 'onotwin', username: '', password: '' },
   api: { enabled: true, host: '127.0.0.1', port: 18884, key: '' },
   publish: { enabled: false, url: '', username: '', password: '', prefix: 'onotwin' },
+  database: { enabled: false, host: '', database: '', username: '', password: '', table: 'onotwin_values' },
   ono: { enabled: false, url: '', token: '', factoryId: '', intervalMs: 60000, machines: [] },
 })
 const dirty = () => !!S.draft && JSON.stringify(S.draft) !== JSON.stringify(S.saved ?? EMPTY())
@@ -192,6 +193,7 @@ function shape(cfg) {
   d.local = { ...(d.local || {}) }
   d.api = { ...(d.api || {}) }
   d.publish = { ...(d.publish || {}) }
+  d.database = { ...(d.database || {}) }
   d.ono = { ...(d.ono || {}) }
   if (!Array.isArray(d.ono.machines)) d.ono.machines = []
   for (const m of d.ono.machines) if (!m.fields || typeof m.fields !== 'object') m.fields = {}
@@ -306,13 +308,13 @@ function locate(message) {
     return { tab: 'machines', machine: Number(i), item: base, path: fieldName ? `${base}.fields.${fieldName}${key ? `.${key}` : ''}` : key ? `${base}.${key}` : null,
       where: [`${L('Makine', 'Machine')} ${name}`, fieldName ? T.fields[fieldName] ?? fieldName : key ? KEY_WORDS[key] ?? key : null].filter(Boolean).join(' › '), text: rest }
   }
-  if ((m = /^(local|api|publish|ono|app)(?:\.([A-Za-z]+))?: ([\s\S]*)$/.exec(msg))) {
+  if ((m = /^(local|api|publish|database|ono|app)(?:\.([A-Za-z]+))?: ([\s\S]*)$/.exec(msg))) {
     const [, block, key, rest] = m
-    const title = { local: L('Yerleşik MQTT sunucusu', 'Built-in MQTT server'), api: 'HTTP API', publish: L('Dış MQTT sunucusu', 'Outside MQTT server'), ono: L('OnoTwin sunucusu', 'OnoTwin server'), app: L('Uygulamadaki ayarlar', 'Settings in the app') }[block]
+    const title = { local: L('Yerleşik MQTT sunucusu', 'Built-in MQTT server'), api: 'HTTP API', publish: L('Dış MQTT sunucusu', 'Outside MQTT server'), database: L('Veritabanı', 'Database'), ono: L('OnoTwin sunucusu', 'OnoTwin server'), app: L('Uygulamadaki ayarlar', 'Settings in the app') }[block]
     // a problem with the list of machines belongs to their own section
     if (key === 'machines') return { tab: 'machines', item: null, path: null, where: T.tabs.machines, text: rest }
     // the labels these two carry on the OnoTwin server's form
-    const word = { 'api.key': L('Anahtar', 'Key'), 'api.host': L('Kimler bağlanabilir', 'Who can connect'), 'publish.url': L('Sunucu adresi', 'Server address'), 'publish.qos': L('Teslim', 'Delivery'), 'publish.clientId': L('İstemci adı', 'Client name'), 'publish.retain': L('Son değeri sunucuda sakla', 'Keep the last value on the server'), 'publish.allowSelfSigned': L('Sertifikayı denetleme', 'Do not check the certificate'), 'ono.url': L('Sunucu adresi', 'Server address'), 'ono.token': L('Connect anahtarı', 'Connect key'), 'app.url': L('Ayar adresi', 'Settings address'), 'app.key': L('Connect anahtarı', 'Connect key') }[`${block}.${key}`] ?? KEY_WORDS[key] ?? key
+    const word = { 'api.key': L('Anahtar', 'Key'), 'api.host': L('Kimler bağlanabilir', 'Who can connect'), 'publish.url': L('Sunucu adresi', 'Server address'), 'publish.qos': L('Teslim', 'Delivery'), 'publish.clientId': L('İstemci adı', 'Client name'), 'publish.retain': L('Son değeri sunucuda sakla', 'Keep the last value on the server'), 'publish.allowSelfSigned': L('Sertifikayı denetleme', 'Do not check the certificate'), 'database.host': L('Sunucu', 'Server'), 'database.createTable': L('Tablo yoksa oluştur', 'Make the table when it is not there'), 'database.changesOnly': L('Yalnız değişen değeri yaz', 'Write a value only when it changes'), 'database.ssl': L('Şifreli bağlantı', 'Encrypted connection'), 'database.allowSelfSigned': L('Sertifikayı denetleme', 'Do not check the certificate'), 'ono.url': L('Sunucu adresi', 'Server address'), 'ono.token': L('Connect anahtarı', 'Connect key'), 'app.url': L('Ayar adresi', 'Settings address'), 'app.key': L('Connect anahtarı', 'Connect key') }[`${block}.${key}`] ?? KEY_WORDS[key] ?? key
     return { tab: 'outputs', item: block, path: key ? `${block}.${key}` : null, where: [title, key ? word : null].filter(Boolean).join(' › '), text: rest }
   }
   if ((m = /^(sources|tags): ([\s\S]*)$/.exec(msg))) return { tab: m[1], item: null, path: null, where: T.tabs[m[1]], text: m[2] }
@@ -396,7 +398,7 @@ function health() {
   const machineBad = s.ono.machines.some(m => m.problem || m.missing.length) || s.ono.mesMachines.some(m => m.problem)
   if (s.sources.length && s.sources.every(x => x.connected === false)) return 'fault'
   // an outside server that cannot be reached: the values are read, but they do not get there
-  const outBad = !!s.publish?.enabled && !s.publish.connected && !!s.publish.error
+  const outBad = (!!s.publish?.enabled && !s.publish.connected && !!s.publish.error) || (!!s.database?.enabled && !!s.database.error)
   return srcBad || noValue || machineBad || outBad ? 'degraded' : 'live'
 }
 /** The language switch: the collector is told, then the page opens again in the new one. */
@@ -560,6 +562,11 @@ function renderStatus() {
           !s.publish?.enabled ? h('span', { class: 'what' }, L('Kapalı', 'Off'))
             : s.publish.connected ? h('span', { class: 'what mono' }, L(`${s.publish.url} · ${s.publish.prefix}/<etiket>`, `${s.publish.url} · ${s.publish.prefix}/<tag>`))
               : h('span', { class: 'what' }, s.publish.error ? L(`Bağlı değil: ${cap(friendly(s.publish.error))}`, `Not connected: ${cap(friendly(s.publish.error))}`) : L('Bağlanıyor', 'Connecting'))),
+        h('div', { class: 'row' }, h('span', { class: `dot ${!s.database?.enabled ? '' : s.database.error ? 'fault' : s.database.connected ? 'live' : 'warn'}` }), h('span', { class: 'name' }, L('Veritabanı', 'Database')),
+          !s.database?.enabled ? h('span', { class: 'what' }, L('Kapalı', 'Off'))
+            : s.database.error ? h('span', { class: 'what' }, L(`Yazılamıyor: ${cap(friendly(s.database.error))}`, `Not writing: ${cap(friendly(s.database.error))}`) + databaseCounts(s.database))
+              : s.database.connected ? h('span', { class: 'what' }, `${s.database.host}:${s.database.port} · ${s.database.table}` + databaseCounts(s.database))
+                : h('span', { class: 'what' }, L('Bağlanıyor', 'Connecting'))),
         h('div', { class: 'row' }, h('span', { class: `dot ${!s.ono.enabled ? '' : s.ono.counts?.errors ? 'warn' : 'live'}` }), h('span', { class: 'name' }, L('OnoTwin sunucusu', 'OnoTwin server')),
           h('span', { class: 'what' }, !s.ono.enabled ? L('Kapalı', 'Off') : s.ono.counts
             ? L(`Son tur ${ago(s.ono.lastRoundAt)}: Gönderilen ${s.ono.counts.sent}, değişmeyen ${s.ono.counts.skipped}, bekleyen ${s.ono.counts.waiting}, hata ${s.ono.counts.errors}`, `Last round ${ago(s.ono.lastRoundAt)}: Sent ${s.ono.counts.sent}, unchanged ${s.ono.counts.skipped}, waiting ${s.ono.counts.waiting}, errors ${s.ono.counts.errors}`)
@@ -944,9 +951,18 @@ function renderMachines() {
 }
 
 // ── Çıkışlar ──
+/** What the database output has done since Connect started: " · 1.240 rows written, 12 waiting". */
+function databaseCounts(b) {
+  const n = v => Number(v ?? 0).toLocaleString(LANG === 'en' ? 'en-GB' : 'tr-TR')
+  return ` · ${L(`Yazılan satır ${n(b.written)}`, `Rows written ${n(b.written)}`)}`
+    + (b.waiting ? L(`, bekleyen ${n(b.waiting)}`, `, waiting ${n(b.waiting)}`) : '')
+    + (b.dropped ? L(`, bırakılan ${n(b.dropped)}`, `, let go ${n(b.dropped)}`) : '')
+    + (b.refused ? L(`, kabul edilmeyen ${n(b.refused)}`, `, not accepted ${n(b.refused)}`) : '')
+}
 function renderOutputs() {
   if (locked()) return readOnlyNote()
-  const d = S.draft, l = at(d.local, 'local'), a = at(d.api, 'api'), p = at(d.publish, 'publish'), o = at(d.ono, 'ono')
+  const d = S.draft, l = at(d.local, 'local'), a = at(d.api, 'api'), p = at(d.publish, 'publish'), b = at(d.database, 'database'), o = at(d.ono, 'ono')
+  const bTable = b.table || 'onotwin_values'
   const pPrefix = p.prefix || 'onotwin'
   const pSecure = /^(mqtts|wss):/i.test(String(p.url ?? '').trim())
   at(d.app, 'app')
@@ -986,6 +1002,21 @@ function renderOutputs() {
         h('div', { class: 'field wide' }, toggle(p, 'retain', L('Son değeri sunucuda sakla', 'Keep the last value on the server'), { onByDefault: true })),
         pSecure ? h('div', { class: 'field wide' }, toggle(p, 'allowSelfSigned', L('Sunucunun sertifikasını denetleme', 'Do not check the certificate of the server'))) : null,
         h('p', { class: 'note field wide' }, L(`Her etiket ${pPrefix}/<etiket adı> konusuna, yerleşik sunucudaki mesajın aynısıyla gider. Connect'in bağlı olup olmadığı ${pPrefix}/_connect/state konusundan okunur. Sunucuya ulaşılamadığı sürede okunan değerler sonradan gönderilmez; bağlantı gelince her etiketin son değeri yayınlanır.`, `Every tag goes to the topic ${pPrefix}/<tag name>, with the same message as on the built-in server. Whether Connect is connected can be read from the topic ${pPrefix}/_connect/state. Values read while the server cannot be reached are not sent later; when the connection is back, the last value of every tag is published.`))) : null),
+    h('div', { class: 'card', 'data-item': 'database' }, head(L('Veritabanı', 'Database')),
+      h('p', { class: 'note' }, L('Connect her değeri sizin gösterdiğiniz bir veritabanındaki tabloya da yazar; değerler böylece sonradan da sorgulanır. Bu sürüm PostgreSQL veritabanına yazar. Connect tabloya yalnız satır ekler: Hiçbir satırı değiştirmez ve silmez.', 'Connect also writes every value into a table of a database you name, so the values can be asked for later too. This version writes to PostgreSQL. Connect only adds rows to the table: It changes no row and deletes none.')),
+      h('div', { class: 'gap' }, toggle(b, 'enabled', L('Açık', 'On'))),
+      b.enabled === true ? h('div', { class: 'form gap' },
+        field(L('Sunucu', 'Server'), text(b, 'host', { placeholder: '127.0.0.1' }), L('PostgreSQL sunucusunun adresi', 'The address of the PostgreSQL server'), true),
+        field(L('Port', 'Port'), number(b, 'port', { min: 1, max: 65535, placeholder: '5432' })),
+        field(L('Veritabanı', 'Database'), text(b, 'database')),
+        field(L('Tablo', 'Table'), text(b, 'table', { placeholder: 'onotwin_values' })),
+        field(L('Kullanıcı adı', 'User name'), text(b, 'username'), L('Bu tabloya satır ekleyebilen bir kullanıcı', 'A user that may add rows to this table')),
+        field(L('Şifre', 'Password'), secret(b, 'password')),
+        h('div', { class: 'field wide' }, toggle(b, 'changesOnly', L('Yalnız değişen değeri yaz', 'Write a value only when it changes'), { onByDefault: true })),
+        h('div', { class: 'field wide' }, toggle(b, 'createTable', L('Tablo yoksa oluştur', 'Make the table when it is not there'), { onByDefault: true })),
+        h('div', { class: 'field wide' }, toggle(b, 'ssl', L('Bağlantı şifreli kurulur (SSL)', 'The connection is encrypted (SSL)')),
+          b.ssl === true ? toggle(b, 'allowSelfSigned', L('Sunucu sertifikasını kendisi imzalıyor; sertifika denetlenmez', 'The server signs its own certificate; the certificate is not checked')) : null),
+        h('p', { class: 'note field wide' }, L(`Her değer ${bTable} tablosuna bir satır olarak yazılır. Satırda dört sütun vardır; "time" değerin okunduğu an, "tag" etiketin adı, "value" sayı olan değer, "text" yazı olan değerdir. Kaynağın bağlantısı koparsa etiket için değeri boş bir satır yazılır. Veritabanına ulaşılamadığı sürede satırlar bellekte bekler (en çok 20.000 satır) ve bağlantı gelince yazılır. Tablo zamanla büyür; eski satırların ne zaman silineceğine veritabanının sahibi karar verir.`, `Every value is written into the table ${bTable} as one row. A row has four columns; "time" is when the value was read, "tag" is the name of the tag, "value" holds a number and "text" holds text. When a source loses its connection, a row with no value is written for each of its tags. While the database cannot be reached the rows wait in memory (20,000 rows at most) and are written when the connection is back. The table grows with time; when old rows are deleted is for the owner of the database to decide.`))) : null),
     h('div', { class: 'card', 'data-item': 'ono' }, head(L('OnoTwin sunucusu', 'OnoTwin server')),
       h('p', { class: 'note' }, L('Verinin saklanması ve analiz edilmesi için her makinenin son hâlini OnoTwin sunucusuna gönderir. Abonelikle verilen Connect anahtarıyla açılır.', 'Sends the latest state of every machine to the OnoTwin server, where the data is stored and analysed. Opens with the Connect key that comes with a subscription.')),
       h('div', { class: 'gap' }, toggle(o, 'enabled', L('Açık', 'On'))),
@@ -1013,7 +1044,7 @@ function keepSavedSecrets(file) {
     if (!was) continue
     carry(s, was, 'password'); carry(s.auth, was.auth, 'password'); carry(s.tagSource, was.tagSource, 'key')
   }
-  carry(file.local, saved.local, 'password'); carry(file.api, saved.api, 'key'); carry(file.publish, saved.publish, 'password'); carry(file.ono, saved.ono, 'token'); carry(file.app, saved.app, 'key')
+  carry(file.local, saved.local, 'password'); carry(file.api, saved.api, 'key'); carry(file.publish, saved.publish, 'password'); carry(file.database, saved.database, 'password'); carry(file.ono, saved.ono, 'token'); carry(file.app, saved.app, 'key')
   return kept
 }
 function withoutSecrets(cfg) {

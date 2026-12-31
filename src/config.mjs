@@ -8,6 +8,7 @@ import { tagUrl, isHeaderName, HTTP_POLL_MS, HTTP_TIMEOUT_MS } from './httpSourc
 import { isFullPath, FILE_POLL_MS, FILE_STALE_MS } from './fileSource.mjs'
 import { DELIMITERS, ENCODINGS } from './csvText.mjs'
 import { SQL_DRIVERS, SQL_POLL_MS, SQL_TIMEOUT_MS, tableParts, isName } from './sqlSource.mjs'
+import { DB_DEFAULTS, DB_TIMEOUT_MS } from './sqlOutput.mjs'
 import { isSparkplugTopic, placeOf } from './sparkplugB.mjs'
 
 export const DEFAULT_LOCAL_PORT = 18883   // not 1883: a plant's own broker usually sits there
@@ -279,6 +280,47 @@ export function checkConfig(raw) {
     }
   }
 
+  // ── database output (a table of a database somewhere, sqlOutput.mjs) ──
+  // Off unless asked for, as the MQTT output is.
+  const b = cfg.database ?? {}
+  const database = {
+    enabled: b.enabled === true,
+    driver: b.driver || DB_DEFAULTS.driver,
+    host: typeof b.host === 'string' ? b.host.trim() : '',
+    port: b.port ?? DB_DEFAULTS.port,
+    database: b.database,
+    username: b.username,
+    password: b.password || null,
+    table: b.table || DB_DEFAULTS.table,   // the page leaves an emptied box as ''
+    ssl: b.ssl === true,
+    allowSelfSigned: b.allowSelfSigned === true,
+    createTable: b.createTable !== false,
+    changesOnly: b.changesOnly !== false,
+    timeoutMs: b.timeoutMs ?? DB_DEFAULTS.timeoutMs,
+  }
+  if (database.enabled) {
+    if (!SQL_DRIVERS.includes(database.driver)) errors.push(L('database.driver: Bu sürüm yalnız "postgres" (PostgreSQL) veritabanına yazar', 'database.driver: This version writes to "postgres" (PostgreSQL) only'))
+    if (!HOST_RE.test(database.host)) errors.push(L('database.host: Veritabanı sunucusunun IP adresi ya da adı gerekli', 'database.host: The IP address or name of the database server is needed'))
+    if (!Number.isInteger(database.port) || database.port < 1 || database.port > 65535) errors.push(L('database.port: 1 ile 65535 arasında bir tam sayı olmalı', 'database.port: Must be a whole number between 1 and 65535'))
+    if (!Number.isInteger(database.timeoutMs) || database.timeoutMs < DB_TIMEOUT_MS[0] || database.timeoutMs > DB_TIMEOUT_MS[1]) errors.push(L(`database.timeoutMs: ${DB_TIMEOUT_MS[0]} ile ${DB_TIMEOUT_MS[1]} arasında bir tam sayı olmalı`, `database.timeoutMs: Must be a whole number between ${DB_TIMEOUT_MS[0]} and ${DB_TIMEOUT_MS[1]}`))
+    for (const k of ['database', 'username']) if (!isName(database[k])) errors.push(L(`database.${k}: Gerekli`, `database.${k}: Required`))
+    if (!tableParts(database.table)) errors.push(L('database.table: Tablonun adı gerekli, örneğin "onotwin_values" ya da "uretim.onotwin_values"', 'database.table: The name of the table is needed, for example "onotwin_values" or "production.onotwin_values"'))
+    for (const k of ['ssl', 'allowSelfSigned', 'createTable', 'changesOnly']) if (b[k] !== undefined && typeof b[k] !== 'boolean') errors.push(L(`database.${k}: true ya da false olmalı`, `database.${k}: Must be true or false`))
+    if (database.ssl && database.allowSelfSigned) warnings.push(L('Veritabanı çıkışı: Sunucunun sertifikası denetlenmiyor. Ağda araya giren biri kendini bu sunucu gibi gösterebilir.', 'Database output: The certificate of the server is not checked. Someone in between on the network could pass as this server.'))
+    if (!database.ssl && HOST_RE.test(database.host) && !isLoopback(database.host)) warnings.push(L('Veritabanı çıkışı: Bağlantı şifreli değil (SSL kapalı). Kullanıcı adı, şifre ve değerler ağda açık gider.', 'Database output: The connection is not encrypted (SSL is off). The user name, the password and the values travel the network in the clear.'))
+    // A source must not read the table the output writes: each row written would come back in
+    // as a new reading. A table named without its schema is taken to be the same one.
+    const mine = tableParts(database.table)
+    for (const [i, s] of (Array.isArray(cfg.sources) ? cfg.sources : []).entries()) {
+      const theirs = s?.type === 'sql' ? tableParts(s.table) : null
+      if (!mine || !theirs || typeof s.host !== 'string') continue
+      const sameServer = (s.port ?? DB_DEFAULTS.port) === database.port && s.database === database.database
+        && (s.host.trim().toLowerCase() === database.host.toLowerCase() || (isLoopback(s.host.trim()) && isLoopback(database.host)))
+      const sameTable = theirs.at(-1) === mine.at(-1) && (theirs.length < 2 || mine.length < 2 || theirs[0] === mine[0])
+      if (sameServer && sameTable) errors.push(L(`sources[${i}].table: Bu tablo, Connect'in veritabanı çıkışının yazdığı tablo; Connect kendi yazdığını geri okurdu`, `sources[${i}].table: This is the table the database output of Connect writes to; Connect would read back what it wrote`))
+    }
+  }
+
   // ── tags ──
   const tags = Array.isArray(cfg.tags) ? cfg.tags : []
   if (!tags.length && (hasTagSource || !hasPlantSource)) errors.push(L('tags: En az bir etiket gerekli', 'tags: At least one tag is needed'))
@@ -398,7 +440,7 @@ export function checkConfig(raw) {
     }
   }
 
-  if (!local.enabled && !api.enabled && !publish.enabled && !ono.enabled) errors.push(L('local, api, publish ve ono çıkışlarının dördü de kapalı: Veri hiçbir yere gitmez', 'All four outputs, local, api, publish and ono, are off: The data goes nowhere'))
+  if (!local.enabled && !api.enabled && !publish.enabled && !database.enabled && !ono.enabled) errors.push(L('local, api, publish, database ve ono çıkışlarının beşi de kapalı: Veri hiçbir yere gitmez', 'All five outputs, local, api, publish, database and ono, are off: The data goes nowhere'))
   if (hasPlantSource && !ono.enabled) errors.push(L('sources: "mes-soap" ve "energy-rest" kaynakları yalnız OnoTwin sunucusuna gönderir; ono.enabled açık olmalı', 'sources: "mes-soap" and "energy-rest" sources send to the OnoTwin server only; ono.enabled must be on'))
 
   // ── the settings in the app (collector-config): the key the company made in OnoTwin Studio ──
@@ -432,7 +474,7 @@ export function checkConfig(raw) {
     }
   }
 
-  return { config: { sources, tagSources: sources.filter(s => TAG_SOURCES.includes(s?.type)), tags, local, api, publish, ono, plant }, errors, warnings }
+  return { config: { sources, tagSources: sources.filter(s => TAG_SOURCES.includes(s?.type)), tags, local, api, publish, database, ono, plant }, errors, warnings }
 }
 
 /**

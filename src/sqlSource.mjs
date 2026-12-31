@@ -71,8 +71,11 @@ export async function closeSql(client) {
   } finally { clearTimeout(timer) }
 }
 
-/** Opens one connection. driver: a stand-in for the `pg` package, for a test. */
-export async function openSql(cfg, { driver = null } = {}) {
+/**
+ * Opens one connection. driver: a stand-in for the `pg` package, for a test. readOnly: the
+ * session refuses anything but reading (a source); the database output alone opens one that writes.
+ */
+export async function openSql(cfg, { driver = null, readOnly = true } = {}) {
   const pg = driver ?? (await import('pg')).default
   const client = new pg.Client({
     host: cfg.host, port: cfg.port, database: cfg.database, user: cfg.username, password: cfg.password ?? '',
@@ -83,7 +86,7 @@ export async function openSql(cfg, { driver = null } = {}) {
   client.on('error', () => {})   // a connection that drops is found by the next statement failing
   try {
     await client.connect()
-    await client.query('SET default_transaction_read_only = on')
+    if (readOnly) await client.query('SET default_transaction_read_only = on')
   } catch (e) {
     await closeSql(client)
     if (AUTH_CODES.has(e?.code)) throw Object.assign(new Error(L(`veritabanı kullanıcı adını ya da şifreyi kabul etmedi (${e.message})`, `the database did not accept the user name or password (${e.message})`)), { retryAfterMs: AUTH_RETRY_MS })

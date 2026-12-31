@@ -1,7 +1,7 @@
 // The Sparkplug B, database and HTTPS sources against programs written by others (needs npm
 // install here):
 //  - Sparkplug B through a real MQTT broker, with the bytes the Eclipse Tahu encoder wrote;
-//  - a database source against a real PostgreSQL server. Give the folder of its programs
+//  - a database source and the database output against a real PostgreSQL server. Give the folder of its programs
 //    (initdb, postgres, pg_ctl) in PG_BIN; without it that test is skipped. The server is made
 //    in a temporary folder on a free port and removed afterwards;
 //  - an HTTPS server with a certificate it signed itself, made with openssl when it is installed.
@@ -20,6 +20,8 @@ import { startMqttSource } from '../../src/mqttSource.mjs'
 import { listenMqtt, readSqlOnce } from '../../src/pageDiscover.mjs'
 import { startSqlSource, openSql, closeSql } from '../../src/sqlSource.mjs'
 import { startHttpSource } from '../../src/httpSource.mjs'
+import { startSqlOutput } from '../../src/sqlOutput.mjs'
+import { checkConfig } from '../../src/config.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const wait = ms => new Promise(r => setTimeout(r, ms))
@@ -231,4 +233,38 @@ test('an HTTPS server that signs its own certificate is read only when the sourc
     assert.equal(strict.latest.size, 0)
     assert.equal(strict.connected(), false)
   } finally { await a.stop(); await b.stop(); server.closeAllConnections?.(); await new Promise(r => server.close(r)) }
+})
+
+test('the database output against a real PostgreSQL: the table is made, rows go in, and rows wait while the server is away', { skip: !PG_BIN || !existsSync(exe('postgres')) ? 'PG_BIN does not point at PostgreSQL programs' : false, timeout: 120000 }, async () => {
+  const pg = (await import('pg')).default
+  const server = await postgres()
+  const ask = async sql => {
+    const c = new pg.Client({ host: '127.0.0.1', port: server.port, user: server.user, password: server.password, database: 'postgres' })
+    c.on('error', () => {})
+    try { await c.connect(); return (await c.query(sql)).rows } finally { await closeSql(c) }
+  }
+  const { config, errors } = checkConfig({
+    sources: [{ id: 'm', type: 'mqtt', url: 'mqtt://127.0.0.1:1883' }], tags: [{ id: 'hız', source: 'm', topic: 'a/b' }],
+    database: { enabled: true, host: '127.0.0.1', port: server.port, database: 'postgres', username: server.user, password: server.password, table: 'public.Değerler', timeoutMs: 3000 },
+  })
+  assert.deepEqual(errors, [])
+  const logs = []
+  const out = startSqlOutput({ database: config.database, flushMs: 50, retryMs: 200, log: (ctx, msg) => logs.push(msg) })
+  try {
+    out.write('hız', 12.5, '2027-01-04T08:00:00.000Z'); out.write('hız', 12.5, '2027-01-04T08:00:01.000Z'); out.write('durum', 'ÇALIŞIYOR', '2027-01-04T08:00:00.000Z'); out.write('kapı', true, '2027-01-04T08:00:00.000Z')
+    await until(() => out.status().written === 3, 10000, 'three rows')
+    assert.deepEqual(await ask('SELECT "time", tag, value, text FROM public."Değerler" ORDER BY tag'), [
+      { time: new Date('2027-01-04T08:00:00.000Z'), tag: 'durum', value: null, text: 'ÇALIŞIYOR' },
+      { time: new Date('2027-01-04T08:00:00.000Z'), tag: 'hız', value: 12.5, text: null },
+      { time: new Date('2027-01-04T08:00:00.000Z'), tag: 'kapı', value: 1, text: null },
+    ])
+    // the server goes away: the row waits, and goes in when the server is back
+    await server.halt()
+    out.write('hız', 13, '2027-01-04T08:00:02.000Z')
+    await until(() => out.status().error, 15000, 'the lost connection to be noticed')
+    assert.equal(out.status().waiting, 1)
+    await server.start()
+    await until(() => out.status().written === 4 && !out.status().error, 30000, 'the waiting row')
+    assert.equal((await ask(`SELECT count(*)::int AS n FROM public."Değerler" WHERE tag = 'hız'`))[0].n, 2)
+  } finally { await out.stop(); await server.stop() }
 })

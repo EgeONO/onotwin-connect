@@ -53,7 +53,7 @@ function log(ctx, msg) {
 }
 
 function banner(config, pageUrl) {
-  const { sources, tags, local, api, publish, ono, plant } = config
+  const { sources, tags, local, api, publish, database, ono, plant } = config
   const sendable = ono.enabled ? ono.machines.filter(m => !m.missing.length) : []
   const mes = plant?.mes ?? null, energy = plant?.energy ?? null
   console.log('')
@@ -64,6 +64,7 @@ function banner(config, pageUrl) {
   console.log(L(`  Yerleşik sunucu  : ${local.enabled ? `mqtt://${local.host}:${local.port} (${local.username ? 'şifreli' : 'yalnız bu bilgisayar'}), konular: ${localTopic(local.prefix, '<etiket>')}` : 'kapalı'}`, `  Built-in server  : ${local.enabled ? `mqtt://${local.host}:${local.port} (${local.username ? 'with a password' : 'this computer only'}), topics: ${localTopic(local.prefix, '<tag>')}` : 'off'}`))
   console.log(L(`  HTTP API         : ${api.enabled ? `http://${api.host}:${api.port}/values (${api.key ? 'anahtarla' : 'yalnız bu bilgisayar'})` : 'kapalı'}`, `  HTTP API         : ${api.enabled ? `http://${api.host}:${api.port}/values (${api.key ? 'with a key' : 'this computer only'})` : 'off'}`))
   console.log(L(`  Dış MQTT sunucu  : ${publish.enabled ? `${publish.url}${publish.username ? ' (şifreyle)' : ''}, konular: ${localTopic(publish.prefix, '<etiket>')}` : 'kapalı'}`, `  Outside MQTT     : ${publish.enabled ? `${publish.url}${publish.username ? ' (with a password)' : ''}, topics: ${localTopic(publish.prefix, '<tag>')}` : 'off'}`))
+  console.log(L(`  Veritabanı       : ${database.enabled ? `${database.host}:${database.port}, tablo ${database.table}` : 'kapalı'}`, `  Database         : ${database.enabled ? `${database.host}:${database.port}, table ${database.table}` : 'off'}`))
   console.log(L(`  OnoTwin sunucusu : ${ono.enabled ? `${ono.url}, fabrika ${ono.factoryId}${ono.machines.length ? `, etiketlerden ${sendable.length} / ${ono.machines.length} makine, ${ono.intervalMs / 1000} sn` : ''}` : 'kapalı'}`, `  OnoTwin server   : ${ono.enabled ? `${ono.url}, factory ${ono.factoryId}${ono.machines.length ? `, from tags ${sendable.length} / ${ono.machines.length} machines, ${ono.intervalMs / 1000} s` : ''}` : 'off'}`))
   if (mes) console.log(L(`  MES              : ${mes.soap.host}:${mes.soap.port}, ${mes.machines.length} makine (config.json), ${mes.intervalMs} ms, makineler arası ${mes.machineDelayMs} ms`, `  MES              : ${mes.soap.host}:${mes.soap.port}, ${mes.machines.length} machines (config.json), ${mes.intervalMs} ms, between machines ${mes.machineDelayMs} ms`))
   if (energy) {

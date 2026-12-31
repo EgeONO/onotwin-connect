@@ -41,6 +41,7 @@ function slots(cfg) {
   if (cfg?.api) add('api:key', L('HTTP API: Anahtar', 'HTTP API: Key'), '', cfg.api, 'key')
   // sent to the address written beside it, under the user name beside it
   if (cfg?.publish) add('publish:password', L('Dış MQTT sunucusu: Şifre', 'Outside MQTT server: Password'), `${String(cfg.publish.url ?? '').trim()} ${cfg.publish.username ?? ''}`, cfg.publish, 'password')
+  if (cfg?.database) add('database:password', L('Veritabanı çıkışı: Şifre', 'Database output: Password'), `${String(cfg.database.host ?? '').trim()}:${cfg.database.port ?? ''} ${cfg.database.username ?? ''}`, cfg.database, 'password')
   if (cfg?.ono) add('ono:token', L('OnoTwin sunucusu: Anahtar', 'OnoTwin server: Key'), String(cfg.ono.url ?? '').replace(/\/+$/, ''), cfg.ono, 'token')
   if (cfg?.app) add('app:key', L('Uygulamadaki ayarlar: Anahtar', 'Settings in the app: Key'), cfg.app.url, cfg.app, 'key')
   return out

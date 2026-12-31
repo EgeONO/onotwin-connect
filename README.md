@@ -24,9 +24,10 @@ It only reads. It never writes to a source.
 | Built-in MQTT server | Connect runs its own MQTT server. Every tag has one topic, `onotwin/<tag>`, carrying its last value and the time it was read. Read-only for its clients. |
 | HTTP API | The same last values for a program that asks instead of subscribing. `GET` only. On in a setup made on the page, off in a settings file that has no `api` block. |
 | Outside MQTT server | Connect connects outward and publishes every tag to a server you name. Off unless you turn it on. |
+| Database | Connect writes every value as a row into a table of a PostgreSQL database you name, so the values can be asked for later. It only adds rows. Off unless you turn it on. |
 | OnoTwin server | Sends machine states and a heartbeat once a minute to [OnoTwin](https://ono.com.tr), a digital twin for factories, and can take its machine list from there. Needs an OnoTwin subscription. Off unless you turn it on. |
 
-The first three need no account and no subscription.
+The first four need no account and no subscription.
 
 A message on the built-in MQTT server and an answer of the HTTP API look like this:
 

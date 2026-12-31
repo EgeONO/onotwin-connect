@@ -141,7 +141,7 @@ test('every output off is an error', () => {
   const c = example(); c.local.enabled = false
   assert.deepEqual(checkConfig(c).errors, [], 'the HTTP API alone is an output')
   c.api.enabled = false
-  assert.match(checkConfig(c).errors.join('\n'), /dördü de kapalı/)
+  assert.match(checkConfig(c).errors.join('\n'), /beşi de kapalı/)
   c.publish = { enabled: true, url: 'mqtts://mqtt.example.com:8883' }
   assert.deepEqual(checkConfig(c).errors, [], 'the outside MQTT server alone is an output')
 })

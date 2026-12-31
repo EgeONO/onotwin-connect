@@ -1,5 +1,5 @@
 // The collector's working part, as something that can be started and stopped: the sources, the
-// built-in broker, the values over HTTP, the MQTT output, the OnoTwin server output and the plant rounds. collector.mjs starts it once
+// built-in broker, the values over HTTP, the MQTT output, the database output, the OnoTwin server output and the plant rounds. collector.mjs starts it once
 // from config.json; the local page stops it and starts it again when the settings change.
 //
 // stop() resolves only when everything has ended: no round in flight, no port open. A second
@@ -32,7 +32,7 @@ const STARTERS = {
  *          Rejects when it cannot start (the broker's port is taken); nothing is left running.
  */
 export async function startEngine({ config, dataDir, version, log, say }) {
-  const { tagSources, tags, local, api, publish, ono, plant } = config
+  const { tagSources, tags, local, api, publish, database, ono, plant } = config
   const sendable = ono.enabled ? ono.machines.filter(m => !m.missing.length) : []
   const startedAt = stamp()
   const latest = new Map()   // tag id → { value, at }
@@ -66,16 +66,32 @@ export async function startEngine({ config, dataDir, version, log, say }) {
     }
   }
 
+  // The table somewhere. It connects on its own time too, and a reading never waits for it.
+  let table = null
+  if (database?.enabled) {
+    try {
+      table = (await import('./sqlOutput.mjs')).startSqlOutput({ database, log, say })
+    } catch (e) {
+      await outside?.stop().catch(() => {})
+      await http?.stop().catch(() => {})
+      await broker?.stop().catch(() => {})
+      throw e
+    }
+  }
+
   function onReading(tagId, value, at) {
     latest.set(tagId, { value, at })
     broker?.publish(tagId, value, at)
     outside?.publish(tagId, value, at)
+    table?.write(tagId, value, at)
   }
 
   // A source that dropped: its last values are no longer the machines' state. They leave every
   // output until a fresh one comes, so a silent source is never sent on as a running machine.
   function onDrop(tagIds) {
-    for (const id of tagIds) if (latest.delete(id)) { broker?.clear(id); outside?.clear(id) }
+    const had = tagIds.filter(id => latest.delete(id))
+    for (const id of had) { broker?.clear(id); outside?.clear(id) }
+    table?.drop(had)   // one row with no value for each: the table says the value ended
   }
 
   // What each tag source is doing, for the page.
@@ -94,6 +110,7 @@ export async function startEngine({ config, dataDir, version, log, say }) {
       return start({ source, tags: tags.filter(t => t.source === source.id), onReading, onDrop, onState, log, say, dataDir })
     })
   } catch (e) {
+    await table?.stop().catch(() => {})
     await outside?.stop().catch(() => {})
     await http?.stop().catch(() => {})
     await broker?.stop().catch(() => {})   // nothing stays open behind a failed start
@@ -159,6 +176,7 @@ export async function startEngine({ config, dataDir, version, log, say }) {
       local: { enabled: local.enabled, host: local.host, port: broker?.port ?? local.port, prefix: local.prefix, password: !!local.username },
       api: { enabled: !!api?.enabled, host: api?.host ?? null, port: http?.port ?? api?.port ?? null, key: !!api?.key },
       publish: { enabled: !!publish?.enabled, url: publish?.enabled ? publish.url : null, prefix: publish?.prefix ?? null, retain: publish?.retain !== false, ...(outside?.status() ?? { connected: false, error: null, since: null }) },
+      database: { enabled: !!database?.enabled, host: database?.enabled ? database.host : null, port: database?.port ?? null, table: database?.table ?? null, ...(table?.status() ?? { connected: false, error: null, since: null, written: 0, waiting: 0, dropped: 0, refused: 0 }) },
       ono: {
         enabled: ono.enabled, url: ono.url, factoryId: ono.factoryId, intervalMs: ono.intervalMs,
         lastRoundAt: tagRound.at, counts: tagRound.counts,
@@ -174,6 +192,7 @@ export async function startEngine({ config, dataDir, version, log, say }) {
     stopped = true
     clearTimeout(roundTimer)
     await Promise.allSettled([roundInFlight, plantRun?.stop(), ...running.map(r => r.stop())])
+    await table?.stop().catch(() => {})
     await outside?.stop().catch(() => {})
     await http?.stop().catch(() => {})
     await broker?.stop().catch(() => {})
