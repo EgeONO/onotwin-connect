@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="collector-token" content="__TOKEN__">
+<meta name="collector-lang" content="__LANG__">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>OnoTwin Connect</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <svg class="mark" id="mark" data-state="offline" viewBox="0 0 120 120" width="34" height="34" aria-hidden="true">
+    <g class="spokes"><line x1="60" y1="60" x2="60" y2="28"/><line x1="60" y1="60" x2="87.7" y2="44"/><line x1="60" y1="60" x2="87.7" y2="76"/><line x1="60" y1="60" x2="60" y2="92"/><line x1="60" y1="60" x2="32.3" y2="76"/><line x1="60" y1="60" x2="32.3" y2="44"/></g>
+    <polygon class="ring" points="60,28 87.7,44 87.7,76 60,92 32.3,76 32.3,44"/>
+    <g class="nodes"><circle cx="60" cy="28" r="5.5"/><circle cx="87.7" cy="44" r="5.5"/><circle cx="87.7" cy="76" r="5.5"/><circle cx="60" cy="92" r="5.5"/><circle cx="32.3" cy="76" r="5.5"/><circle cx="32.3" cy="44" r="5.5"/></g>
+    <circle class="core" cx="60" cy="60" r="8.5"/>
+  </svg>
+  <div class="title">
+    <h1 id="name">OnoTwin Connect</h1>
+    <p id="sub"></p>
+  </div>
+  <div class="lang" id="lang" role="group"></div>
+  <div class="pill" id="pill" data-state="offline"></div>
+</header>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Bölümler"></nav>
+<main id="main" role="tabpanel"></main>
+<div class="savebar" id="savebar" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<noscript>Bu ekran için tarayıcıda JavaScript açık olmalı. This page needs JavaScript turned on in the browser.</noscript>
+<script src="/app.js"></script>
+</body>
+</html>

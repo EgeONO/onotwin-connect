@@ -1,0 +1,12 @@
+node_modules/
+config.json
+config.json.tmp
+config.backup.json
+collector-config.json
+collector-ui.json
+*-state.json
+*-tags.json
+*-web.json
+*.log
+*.log.*
+opcua-pki/

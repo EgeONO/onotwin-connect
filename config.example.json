@@ -1,0 +1,138 @@
+{
+  "sources": [
+    {
+      "id": "hat1",
+      "type": "mqtt",
+      "url": "mqtt://192.168.1.20:1883",
+      "username": "",
+      "password": ""
+    },
+    {
+      "id": "plc1",
+      "type": "opcua",
+      "url": "opc.tcp://192.168.1.30:4840",
+      "username": "",
+      "password": "",
+      "securityMode": "None",
+      "securityPolicy": "None",
+      "samplingMs": 1000
+    }
+  ],
+  "tags": [
+    {
+      "id": "pres1.durum",
+      "source": "hat1",
+      "topic": "fabrika/pres1/durum",
+      "field": "status"
+    },
+    {
+      "id": "pres1.sayac",
+      "source": "hat1",
+      "topic": "fabrika/pres1/durum",
+      "field": "count"
+    },
+    {
+      "id": "pres1.is-baslangici",
+      "source": "hat1",
+      "topic": "fabrika/pres1/is",
+      "field": "startedAt"
+    },
+    {
+      "id": "firin1.sicaklik",
+      "source": "hat1",
+      "topic": "fabrika/firin1/sicaklik"
+    },
+    {
+      "id": "pres2.calisiyor",
+      "source": "plc1",
+      "nodeId": "ns=2;s=Pres2.Calisiyor"
+    },
+    {
+      "id": "pres2.sayac",
+      "source": "plc1",
+      "nodeId": "ns=2;s=Pres2.Sayac"
+    },
+    {
+      "id": "pres2.is-baslangici",
+      "source": "plc1",
+      "nodeId": "ns=2;s=Pres2.IsBaslangici"
+    }
+  ],
+  "local": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 18883,
+    "prefix": "onotwin",
+    "username": "",
+    "password": ""
+  },
+  "api": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 18884,
+    "key": ""
+  },
+  "publish": {
+    "enabled": false,
+    "url": "mqtts://<MQTT sunucunuzun adresi>:8883",
+    "username": "",
+    "password": "",
+    "prefix": "onotwin"
+  },
+  "ono": {
+    "enabled": false,
+    "url": "<OnoTwin sunucu adresi>",
+    "token": "<Connect anahtarı>",
+    "factoryId": "<fabrika kimliği>",
+    "intervalMs": 60000,
+    "machines": [
+      {
+        "id": "PRES1",
+        "sectionId": null,
+        "sectionLabel": null,
+        "fields": {
+          "status": {
+            "tag": "pres1.durum",
+            "map": {
+              "running": "Üretimde",
+              "stopped": "Duruşta",
+              "idle": "Boşta"
+            }
+          },
+          "cycleCount": {
+            "tag": "pres1.sayac"
+          },
+          "cycleTime": {
+            "value": 12
+          },
+          "productionStart": {
+            "tag": "pres1.is-baslangici"
+          }
+        }
+      },
+      {
+        "id": "PRES2",
+        "sectionId": null,
+        "sectionLabel": null,
+        "fields": {
+          "status": {
+            "tag": "pres2.calisiyor",
+            "map": {
+              "true": "Üretimde",
+              "false": "Duruşta"
+            }
+          },
+          "cycleCount": {
+            "tag": "pres2.sayac"
+          },
+          "cycleTime": {
+            "value": 8
+          },
+          "productionStart": {
+            "tag": "pres2.is-baslangici"
+          }
+        }
+      }
+    ]
+  }
+}
