@@ -49,7 +49,7 @@ When a source stops answering, its values are removed from every output. A tag w
 You need [Node.js](https://nodejs.org) 20 or later.
 
 ```
-git clone https://github.com/EgeONO/onotwin-connect.git
+git clone https://github.com/ONO-Technology/onotwin-connect.git
 cd onotwin-connect
 npm install
 node collector.mjs

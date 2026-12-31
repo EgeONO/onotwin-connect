@@ -4,10 +4,10 @@
   "description": "Reads values from MQTT (and Sparkplug B), OPC UA, Modbus TCP, S7, HTTP/JSON, CSV files and PostgreSQL, and offers them over a built-in MQTT server, an HTTP API and, if asked, an outside MQTT server",
   "license": "Apache-2.0",
   "author": "Ono Teknoloji Hizmetleri A.Ş.",
-  "homepage": "https://github.com/EgeONO/onotwin-connect",
+  "homepage": "https://github.com/ONO-Technology/onotwin-connect",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/EgeONO/onotwin-connect.git"
+    "url": "git+https://github.com/ONO-Technology/onotwin-connect.git"
   },
   "type": "module",
   "main": "collector.mjs",
