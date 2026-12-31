@@ -20,6 +20,19 @@ import fs from 'node:fs'
 const TAG_RE = /^[A-Za-z0-9_]{1,64}$/;      // the same rule as the server's
 const KEY_RE = /^ock_[A-Za-z0-9_-]{43}$/;
 
+/**
+ * May the settings be asked here, with this key? ONO's function over https with a Connect key; or
+ * the plant's own server on this computer (server-kit), which also takes the collector's own token.
+ * Plain http goes no further than this computer: the key would cross the network in the clear.
+ */
+function sourceOk(source) {
+  const url = String(source?.url ?? ''), key = String(source?.key ?? '');
+  if (/^https:\/\//.test(url)) return KEY_RE.test(key);
+  return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url) && (KEY_RE.test(key) || /^[\x21-\x7e]{32,200}$/.test(key));
+}
+/** Is the answer about this factory? The plant's own server names it both ways: by its id at ONO and by its own name. */
+const isAbout = (json, factoryId) => json.factoryId === factoryId || (typeof json.boxFactory === 'string' && json.boxFactory === factoryId);
+
 /** Online tags as the collector keeps them: valid names, once each, { tag, label, unit }. */
 function cleanTags(list) {
   const seen = new Set();
@@ -47,7 +60,7 @@ function createTagSource({ source, factoryId: boxFactoryId, localTags, cacheFile
   // top-level id is compared.
   const factoryId = (source && source.factoryId) || boxFactoryId;
   const wanted = !!(source && (source.url || source.key));
-  const enabled = wanted && typeof source.url === 'string' && /^https:\/\//.test(source.url) && KEY_RE.test(String(source.key ?? ''));
+  const enabled = wanted && sourceOk(source);
   if (wanted && !enabled) log('ENERGY-TAGS', 'tagSource eksik ya da hatalı (https adresi ve ock_ ile başlayan anahtar gerekli): yerel liste kullanılıyor');
 
   const readCache = () => {
@@ -73,7 +86,7 @@ function createTagSource({ source, factoryId: boxFactoryId, localTags, cacheFile
     if (!enabled) return { tags: local, from: 'local' };
     try {
       const body = await call({ action: 'tags' });
-      if (body.factoryId !== factoryId) throw new Error(`anahtar başka bir fabrikanın (${body.factoryId})`);
+      if (!isAbout(body, factoryId)) throw new Error(`anahtar başka bir fabrikanın (${body.factoryId})`);
       const tags = cleanTags(body.tags);
       if (!tags.length) return { tags: local, from: 'local', note: 'çevrimiçi liste boş' };
       writeCache(tags);
@@ -96,4 +109,4 @@ function createTagSource({ source, factoryId: boxFactoryId, localTags, cacheFile
   return { enabled, current, report };
 }
 
-export { createTagSource, cleanTags, diffTags, TAG_RE, KEY_RE }
+export { createTagSource, cleanTags, diffTags, TAG_RE, KEY_RE, sourceOk, isAbout }

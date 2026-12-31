@@ -20,7 +20,7 @@
  * The key is never logged.
  */
 import fs from 'node:fs'
-import { KEY_RE } from './appTags.mjs'
+import { sourceOk, isAbout } from './appTags.mjs'
 
 const MES_MS = [30_000, 300_000];
 const ENERGY_MS  = [60_000, 3_600_000];
@@ -113,7 +113,7 @@ function heartbeatBody(s) {
  */
 function createRemoteConfig({ source, factoryId: boxFactoryId, cacheFile, fetchImpl, log = () => {} }) {
   const factoryId = (source && source.factoryId) || boxFactoryId;
-  const enabled = !!source && typeof source.url === 'string' && /^https:\/\//.test(source.url) && KEY_RE.test(String(source.key ?? ''));
+  const enabled = sourceOk(source);
   const readCache = () => {
     try { const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); return c && c.factoryId === factoryId ? c : null; } catch (_) { return null; }
   };
@@ -133,7 +133,7 @@ function createRemoteConfig({ source, factoryId: boxFactoryId, cacheFile, fetchI
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`HTTP ${res.status}${json && json.error ? ` (${json.error})` : ''}`);
-      if (json.factoryId !== factoryId) throw new Error(`anahtar başka bir fabrikanın (${json.factoryId})`);
+      if (!isAbout(json, factoryId)) throw new Error(`anahtar başka bir fabrikanın (${json.factoryId})`);
       const config = cleanConfig(json);
       writeCache(config);
       return { config, from: 'online' };

@@ -1,4 +1,5 @@
 // Reading and checking config.json. No dependencies.
+import { sourceOk } from './appTags.mjs'
 import { L } from './lang.mjs'
 import { readFileSync } from 'node:fs'
 import { ROW_FIELDS, REQUIRED_FIELDS, NO_CONSTANT } from './onoRow.mjs'
@@ -25,7 +26,6 @@ const OPCUA_POLICIES = ['None', 'Basic256Sha256', 'Aes128_Sha256_RsaOaep', 'Aes2
 // ns=2;s=Line1.Count · ns=3;i=1001 · i=2258 · ns=2;g=<guid> · ns=2;b=<base64>
 // (the nsu=<uri>; form is not taken: it needs the server's namespace table to resolve)
 const NODE_ID_RE = /^(ns=\d+;)?(i=\d+|s=.+|g=[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|b=[A-Za-z0-9+/=]+)$/
-const KEY_RE = /^ock_[A-Za-z0-9_-]{43}$/
 export const TAG_SOURCES = ['mqtt', 'opcua', 'modbus', 's7', 'http', 'file', 'sql']   // read tag by tag
 const ROW_SOURCES = ['file', 'sql']             // a tag is a column of a row
 const POLLED_SOURCES = ['modbus', 's7']        // read on a clock, at a host and port (no url)
@@ -450,8 +450,9 @@ export function checkConfig(raw) {
     // The first collector ran on with its own settings when this was wrong; so does this one for
     // its file. In a new file a wrong key is a mistake to fix before starting.
     const wrong = msg => (first ? warnings.push(L(`${msg}; uygulamadaki ayarlar okunmayacak`, `${msg}; the settings in the app will not be read`)) : errors.push(msg))
-    if (!/^https:\/\//.test(String(a.url ?? ''))) wrong(L('app.url: https:// ile başlayan adres gerekli', 'app.url: An address starting with https:// is needed'))
-    else if (!KEY_RE.test(String(a.key ?? ''))) wrong(L('app.key: "ock_" ile başlayan Connect anahtarı gerekli', 'app.key: A Connect key starting with "ock_" is needed'))
+    // plain http only to the plant's own server on this computer, which also takes the collector's own token
+    if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/)/.test(String(a.url ?? ''))) wrong(L('app.url: https:// ile başlayan adres gerekli', 'app.url: An address starting with https:// is needed'))
+    else if (!sourceOk(a)) wrong(L('app.key: "ock_" ile başlayan Connect anahtarı gerekli', 'app.key: A Connect key starting with "ock_" is needed'))
     else app = { url: a.url, key: a.key, ...(a.factoryId ? { factoryId: a.factoryId } : {}), ...(a.timeoutMs ? { timeoutMs: a.timeoutMs } : {}) }
   }
 
