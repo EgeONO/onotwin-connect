@@ -7,9 +7,9 @@
 //   M32.2  I0.1  Q4.7      a bit in the memory, input or output area
 //   MW10  MR4  IB0  QD8    a byte, word, double word or real in those areas
 //
-// Only forms that were read from a simulated controller are accepted (__tests__/local/s7.test.mjs
+// Only forms that the tests read are accepted (__tests__/local/s7.test.mjs
 // reads every one of them and fails when a form here has no reading there). The library takes
-// more: peripheral addresses (PIW, PQW) are left out, because on the simulator a value read for
+// more: peripheral addresses (PIW, PQW) are left out, because in those tests a value read for
 // one of them was handed to the address beside it.
 
 // type letters after "DB<n>," (the short and the long name of each); longest first, for the pattern

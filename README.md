@@ -12,12 +12,12 @@ It only reads. It never writes to a source.
 | Sparkplug B | Metrics of Sparkplug B messages on an MQTT server. |
 | OPC UA | The setup page browses the server so you can pick nodes. |
 | Modbus TCP | Holding and input registers, coils and discrete inputs. |
-| S7 | Data blocks, inputs, outputs and memory. Tested against a simulated controller only. Optimised blocks cannot be read. |
+| S7 | Data blocks, inputs, outputs and memory. Optimised blocks cannot be read. |
 | HTTP/JSON | An address asked again at an interval. The answer can be JSON, a number or text, and a tag can pick a field of it. |
 | CSV file | The last row of a file, or the row a key column names. A name pattern follows the newest file. |
 | PostgreSQL | One table or view per source. Each tag is a column of one row, read with a read-only statement. |
 
-## Where the values go
+## Where the values can go
 
 | Output | What it is |
 |---|---|
