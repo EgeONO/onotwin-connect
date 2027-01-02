@@ -29,7 +29,7 @@ export function pageSettings(raw) {
 export function createController({ cfgPath, version, log, say, startEngine }) {
   const dataDir = dirname(cfgPath)
   // phase: 'setup' (no file yet) · 'invalid' (the file has errors) · 'failed' (could not start) · 'running'
-  const st = { phase: 'setup', raw: null, errors: [], warnings: [], engine: null, changedAt: null }
+  const st = { phase: 'setup', raw: null, errors: [], warnings: [], engine: null, changedAt: null, page: null }
   let busy = Promise.resolve()   // one change at a time
   const serial = fn => { const next = busy.then(fn, fn); busy = next.catch(() => {}); return next }
 
@@ -56,7 +56,7 @@ export function createController({ cfgPath, version, log, say, startEngine }) {
   function snapshot() {
     return {
       version, configPath: cfgPath, phase: st.phase, errors: st.errors, warnings: st.warnings,
-      readOnly: readOnly(), changedAt: st.changedAt,
+      readOnly: readOnly(), changedAt: st.changedAt, page: st.page,
       status: st.engine ? st.engine.status() : null,
     }
   }
@@ -74,7 +74,12 @@ export function createController({ cfgPath, version, log, say, startEngine }) {
   function check(candidate) {
     const { config: full, errors: secretErrors } = restore(candidate, st.raw)
     const { config, errors, warnings } = checkConfig(full)
-    return { full, config, errors: [...secretErrors, ...errors, ...pageSettings(full).errors], warnings }
+    // the page may have moved (pagePort.mjs): an output cannot have the port it is on now
+    const at = st.page?.port
+    const onPage = [['local', config?.local], ['api', config?.api]]
+      .filter(([name, o]) => at && o?.enabled && o.port === at && !errors.some(e => e.startsWith(`${name}.port: `)))
+      .map(([name]) => L(`${name}.port: Kurulum ekranı bu portta açık; başka bir port seçin`, `${name}.port: The setup page is open on this port; choose another one`))
+    return { full, config, errors: [...secretErrors, ...errors, ...onPage, ...pageSettings(full).errors], warnings }
   }
 
   function writeFile(raw) {
@@ -85,7 +90,8 @@ export function createController({ cfgPath, version, log, say, startEngine }) {
   }
 
   /**
-   * Makes new settings the running ones. { ok, errors, warnings, restored }.
+   * Makes new settings the running ones. { ok, errors, warnings, restored, down }. `down` names the
+   * outputs that could not open (a taken port): the settings are saved and everything else runs.
    * `replace` says the candidate is a whole file (loaded from disk by the user), which may take
    * the place of a first collector's file; anything else never touches one.
    */
@@ -111,7 +117,8 @@ export function createController({ cfgPath, version, log, say, startEngine }) {
     }
     Object.assign(st, { engine, raw: full, phase: 'running', errors: [], warnings, changedAt: new Date().toISOString() })
     say(L('Yeni ayarlar uygulandı ve config.json dosyasına yazıldı', 'New settings applied and written to config.json'))
-    return { ok: true, errors: [], warnings }
+    const now = engine.status()
+    return { ok: true, errors: [], warnings, down: ['local', 'api'].filter(k => now[k]?.enabled && !now[k].open) }
   })
 
   /** The row a machine would send now, from the values being read: { row } or { problem }. */
@@ -144,7 +151,10 @@ export function createController({ cfgPath, version, log, say, startEngine }) {
     return { ok: true, language: value }
   }
 
+  /** Where the page is: { port, wanted, connect }. `connect`: another Connect holds the wanted port. */
+  const setPage = page => { st.page = page }
+
   const stop = () => serial(async () => { await st.engine?.stop(); st.engine = null })
 
-  return { boot, snapshot, settings, check, apply, previewRow, sourceForDiscovery, stop, language: getLanguage, chooseLanguage, dataDir, phase: () => st.phase, raw: () => st.raw }
+  return { boot, snapshot, settings, check, apply, previewRow, sourceForDiscovery, setPage, stop, language: getLanguage, chooseLanguage, dataDir, phase: () => st.phase, raw: () => st.raw }
 }

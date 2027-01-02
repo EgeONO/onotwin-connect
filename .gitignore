@@ -4,6 +4,8 @@ config.json.tmp
 config.backup.json
 collector-config.json
 collector-ui.json
+collector-page.json
+open/
 *-state.json
 *-tags.json
 *-web.json

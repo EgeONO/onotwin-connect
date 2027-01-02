@@ -1,6 +1,6 @@
 {
   "name": "onotwin-connect",
-  "version": "3.5.1",
+  "version": "3.6.0",
   "description": "Reads values from MQTT (and Sparkplug B), OPC UA, Modbus TCP, S7, HTTP/JSON, CSV files and PostgreSQL, and offers them over a built-in MQTT server, an HTTP API and, if asked, an outside MQTT server",
   "license": "Apache-2.0",
   "author": "Ono Teknoloji Hizmetleri A.Ş.",

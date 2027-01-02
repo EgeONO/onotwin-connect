@@ -15,7 +15,8 @@
 //
 // Ekran: Toplayıcı yalnız bu bilgisayardan açılan bir sayfa sunar (http://127.0.0.1:18880):
 // Ne okuduğunu, ne gönderdiğini gösterir ve ayarları oradan değiştirilir (src/pageServer.mjs).
-// config.json yokken de açılır: Kurulum o sayfadan yapılır.
+// config.json yokken de açılır: Kurulum o sayfadan yapılır. Port doluysa bir sonraki boş porta geçer
+// (src/pagePort.mjs); kısayollar sayfanın o anki yerini gösteren dosyayı açar (src/pageLink.mjs).
 import { existsSync, readFileSync } from 'node:fs'
 import { createLogFile } from './src/logFile.mjs'
 import { dirname, join, resolve } from 'node:path'
@@ -24,6 +25,8 @@ import { checkConfig, readJsonFile, localTopic } from './src/config.mjs'
 import { createController, pageSettings } from './src/controller.mjs'
 import { startEngine } from './src/engine.mjs'
 import { L, loadLanguage } from './src/lang.mjs'
+import { openPage, isConnect } from './src/pagePort.mjs'
+import { writeLink } from './src/pageLink.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VERSION = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version
@@ -111,12 +114,36 @@ const controller = createController({ cfgPath, version: VERSION, log, say, start
 
 // ── the page first: it must be there to say what is wrong ──
 let pageRun = null
+// The file the shortcuts open. Something may have it open at that moment (a browser, a virus
+// scanner), so a write that fails is said once and tried again; Connect runs without it.
+let linkError = null, linkTimer = null
+function link(state, port) {
+  clearTimeout(linkTimer)
+  const error = writeLink(dirname(cfgPath), state, port)
+  if (error && !linkError) log(L('EKRAN', 'PAGE'), L(`kısayolların açtığı dosya yazılamadı: ${error}`, `the file the shortcuts open could not be written: ${error}`))
+  linkError = error
+  if (error) linkTimer = setTimeout(() => link(state, port), 5000).unref()
+}
 if (wantPage) {
   try {
     const { startPage } = await import('./src/pageServer.mjs')
-    pageRun = await startPage({ controller, port: page.port, staticDir: join(here, 'page'), recentLog: () => recent })
+    pageRun = await openPage({
+      start: port => startPage({ controller, port, staticDir: join(here, 'page'), recentLog: () => recent }),
+      wanted: page.port, asked: raw?.ui?.port != null, raw, dataDir: dirname(cfgPath),
+    })
+    const { port } = pageRun, wanted = page.port
+    controller.setPage({ port, wanted, connect: false })
+    if (port !== wanted) {
+      say(L(`Ekran ${pageRun.url} adresinde açıldı (${wanted} portunu başka bir program tutuyordu)`, `The page opened at ${pageRun.url} (another program held port ${wanted})`))
+      isConnect(wanted).then(connect => {
+        if (!connect) return
+        controller.setPage({ port, wanted, connect })
+        say(L(`${wanted} portunda başka bir OnoTwin Connect çalışıyor; aynı kaynakları okuyorlarsa veriler iki kez gönderilir`, `Another OnoTwin Connect is running on port ${wanted}; if they read the same sources, the data is sent twice`))
+      })
+    }
   } catch (e) { log(L('EKRAN', 'PAGE'), e.message) }
 }
+link(pageRun ? 'open' : wantPage ? 'waiting' : 'off', pageRun?.port)
 
 if (raw) {
   const { config, errors, warnings } = checkConfig(raw)
@@ -144,6 +171,7 @@ async function shutdown() {
   if (stopping) return
   stopping = true
   say(L('Durduruluyor', 'Stopping'))
+  if (pageRun) link('waiting')
   await pageRun?.stop().catch(() => {})
   await controller.stop().catch(() => {})
   process.exit(0)

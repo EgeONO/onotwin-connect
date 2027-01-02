@@ -398,7 +398,9 @@ function health() {
   const machineBad = s.ono.machines.some(m => m.problem || m.missing.length) || s.ono.mesMachines.some(m => m.problem)
   if (s.sources.length && s.sources.every(x => x.connected === false)) return 'fault'
   // an outside server that cannot be reached: the values are read, but they do not get there
-  const outBad = (!!s.publish?.enabled && !s.publish.connected && !!s.publish.error) || (!!s.database?.enabled && !!s.database.error)
+  // and an output of this computer whose port is taken
+  const shut = [s.local, s.api].some(o => o?.enabled && o.open === false)
+  const outBad = shut || (!!s.publish?.enabled && !s.publish.connected && !!s.publish.error) || (!!s.database?.enabled && !!s.database.error)
   return srcBad || noValue || machineBad || outBad ? 'degraded' : 'live'
 }
 /** The language switch: the collector is told, then the page opens again in the new one. */
@@ -506,7 +508,9 @@ function useCard(s) {
   const here = host => (away(host) ? L('<bu bilgisayarın adresi>', '<address of this computer>') : '127.0.0.1')
   const tag = s.tags.find(t => t.has) ?? s.tags[0]
   const reading = s.tags.filter(t => t.has).length
-  const mqtt = s.local.enabled ? [
+  // an output that could not open has no address to give
+  const shut = name => h('p', { class: 'note warn' }, L(`${name} şu anda açık değil; nedeni yukarıda, Çıkışlar kartında.`, `${name} is not open at the moment; the Outputs card above says why.`))
+  const mqtt = s.local.enabled && s.local.open === false ? [shut(L('Yerleşik MQTT sunucusu', 'The built-in MQTT server'))] : s.local.enabled ? [
     h('p', { class: 'note' }, L('Her etiket bu bilgisayardaki MQTT sunucusundan yayınlanır. Herhangi bir MQTT istemcisi aşağıdaki adrese bağlanıp konuya abone olarak değerleri alır; son değer saklanır, sonradan bağlanan da onu alır.', 'Every tag is published from the MQTT server on this computer. Any MQTT client gets the values by connecting to the address below and subscribing to the topic; the last value is kept, so a client that connects later gets it too.')),
     h('div', { class: 'copylines gap' },
       copyLine(L('Adres', 'Address'), `mqtt://${here(s.local.host)}:${s.local.port}`),
@@ -517,7 +521,7 @@ function useCard(s) {
   ] : null
   // the same values for a program that asks: a script, a spreadsheet, a report tool
   const base = api.enabled ? `http://${here(api.host)}:${api.port}/values` : null
-  const http = api.enabled ? [
+  const http = api.enabled && api.open === false ? [h('div', { class: 'gap' }, shut(L('HTTP API', 'The HTTP API')))] : api.enabled ? [
     h('p', { class: `note${mqtt ? ' gap' : ''}` }, L('Aynı değerler HTTP üzerinden de okunur. Bir program, bir betik ya da bir hesap tablosu aşağıdaki adrese GET isteği gönderir ve yanıtı JSON olarak alır.', 'The same values can be read over HTTP. A program, a script or a spreadsheet tool sends a GET request to the address below and gets the answer as JSON.')),
     h('div', { class: 'copylines gap' },
       copyLine(L('Bütün etiketler', 'All tags'), base),
@@ -528,11 +532,28 @@ function useCard(s) {
   return h('div', { class: 'card' }, head(L('Değerleri kullanma', 'Using the values'), h('span', { class: 'grow' }), h('span', { class: reading === s.tags.length ? 'ok' : 'warn' }, L(`${s.tags.length} etiketin ${reading} tanesi okunuyor`, `Tags being read: ${reading} of ${s.tags.length}`))),
     mqtt, http)
 }
+/** Said only when the page is not where it was meant to be: why, and where it is. */
+function pageNote(st) {
+  const p = st.page
+  if (!p || p.port === p.wanted) return null
+  return issues('soft', L(`Bu ekranın adresi: http://127.0.0.1:${p.port}`, `The address of this page: http://127.0.0.1:${p.port}`), [
+    p.connect
+      ? L(`${p.wanted} portunda başka bir OnoTwin Connect çalışıyor. İkisi aynı kaynakları okursa veriler iki kez gönderilir; birini durdurun.`, `Another OnoTwin Connect is running on port ${p.wanted}. If both read the same sources, the data is sent twice; stop one of them.`)
+      : L(`Ekran bu adrese geçti, çünkü ${p.wanted} portunu başka bir program tutuyordu. OnoTwin Connect kısayolu doğru adresi açar.`, `The page moved here because another program held port ${p.wanted}. The OnoTwin Connect shortcut opens the right address.`),
+  ])
+}
+/** One of this computer's own outputs: its address, or why it has none. */
+function portLine(name, o, address) {
+  const down = o?.enabled && o.open === false
+  return h('div', { class: 'row' }, h('span', { class: `dot ${!o?.enabled ? '' : down ? 'fault' : 'live'}` }), h('span', { class: 'name' }, name),
+    down ? h('span', { class: 'what' }, L(`${cap(friendly(o.error))}. Kendiliğinden yeniden denenir.`, `${cap(friendly(o.error))}. It is tried again by itself.`))
+      : h('span', { class: 'what mono' }, o?.enabled ? address : L('Kapalı', 'Off')))
+}
 function renderStatus() {
   const st = S.state
   if (!st) return h('div', { class: 'panel' }, h('p', { class: 'empty' }, L('OnoTwin Connect bekleniyor', 'Waiting for OnoTwin Connect')))
   if (st.phase === 'setup') {
-    return h('div', { class: 'panel' }, h('div', { class: 'card' },
+    return h('div', { class: 'panel' }, pageNote(st), h('div', { class: 'card' },
       head(L('Connect henüz kurulmadı', 'Connect is not set up yet')),
       h('p', { class: 'note' }, L('Kurulum üç adımdır: Okunacak kaynağı ekleyin, kaynaktan etiketleri seçin, verinin gideceği çıkışı açın. ONO size hazır bir ayar dosyası gönderdiyse onu yüklemeniz yeterlidir.', 'Setup takes three steps: Add the source to read, pick the tags from the source, and turn on the output the data goes to. If ONO sent you a ready settings file, loading it is enough.')),
       h('div', { class: 'actions gap' },
@@ -541,6 +562,7 @@ function renderStatus() {
   }
   if (st.phase !== 'running') {
     return h('div', { class: 'panel' },
+      pageNote(st),
       issues('bad', st.phase === 'invalid' ? L('Ayarlarda hata var; Connect çalışmıyor', 'The settings have errors; Connect is not running') : L('Connect başlatılamadı', 'Connect could not start'), st.phase === 'invalid' ? st.errors.map(e => { const p = locate(e); return p.where ? `${p.where}: ${p.text}` : p.text }) : st.errors),
       h('p', { class: 'note' }, S.readOnly ? L('Bu ayar dosyası bu ekrandan değiştirilmez. Dosyayı düzeltip programı yeniden başlatın ya da Ayar dosyası bölümünden yeni bir dosya yükleyin.', 'This settings file is not changed from this page. Fix the file and restart Connect, or load a new file under Settings file.') : L('Hataları ilgili bölümde düzeltip kaydedin.', 'Fix the errors in their section and save.')))
   }
@@ -550,14 +572,13 @@ function renderStatus() {
     ...s.ono.mesMachines.map(m => ({ id: m.id, from: 'MES', problem: m.problem, waiting: false })),
   ]
   return h('div', { class: 'panel grid' },
+    pageNote(st),
     issues('soft', L('Uyarılar', 'Warnings'), plainWarnings(st.warnings)),
     h('div', { class: 'grid two' },
       h('div', { class: 'card' }, head(L('Kaynaklar', 'Sources')), h('div', { class: 'rows' }, s.sources.map(sourceLine))),
       h('div', { class: 'card' }, head(L('Çıkışlar', 'Outputs')), h('div', { class: 'rows' },
-        h('div', { class: 'row' }, h('span', { class: `dot ${s.local.enabled ? 'live' : ''}` }), h('span', { class: 'name' }, L('Yerleşik MQTT sunucusu', 'Built-in MQTT server')),
-          h('span', { class: 'what mono' }, s.local.enabled ? L(`mqtt://${s.local.host}:${s.local.port} · ${s.local.prefix}/<etiket>`, `mqtt://${s.local.host}:${s.local.port} · ${s.local.prefix}/<tag>`) : L('Kapalı', 'Off'))),
-        h('div', { class: 'row' }, h('span', { class: `dot ${s.api?.enabled ? 'live' : ''}` }), h('span', { class: 'name' }, 'HTTP API'),
-          h('span', { class: 'what mono' }, s.api?.enabled ? `http://${s.api.host}:${s.api.port}/values` : L('Kapalı', 'Off'))),
+        portLine(L('Yerleşik MQTT sunucusu', 'Built-in MQTT server'), s.local, L(`mqtt://${s.local.host}:${s.local.port} · ${s.local.prefix}/<etiket>`, `mqtt://${s.local.host}:${s.local.port} · ${s.local.prefix}/<tag>`)),
+        portLine('HTTP API', s.api, `http://${s.api?.host}:${s.api?.port}/values`),
         h('div', { class: 'row' }, h('span', { class: `dot ${!s.publish?.enabled ? '' : s.publish.connected ? 'live' : s.publish.error ? 'fault' : 'warn'}` }), h('span', { class: 'name' }, L('Dış MQTT sunucusu', 'Outside MQTT server')),
           !s.publish?.enabled ? h('span', { class: 'what' }, L('Kapalı', 'Off'))
             : s.publish.connected ? h('span', { class: 'what mono' }, L(`${s.publish.url} · ${s.publish.prefix}/<etiket>`, `${s.publish.url} · ${s.publish.prefix}/<tag>`))
@@ -1070,7 +1091,7 @@ async function applyUpload() {
   up.busy = true; render()
   try {
     const r = await api('/api/apply', { config: up.config, replace: true })
-    if (r.ok) { S.upload = null; S.result = null; await loadSettings(); await poll(); S.tab = 'status'; toast(L('Ayar dosyası uygulandı', 'Settings file applied')) }
+    if (r.ok) { S.upload = null; S.result = null; await loadSettings(); await poll(); S.tab = 'status'; toast(r.down?.length ? downText(r.down) : L('Ayar dosyası uygulandı', 'Settings file applied')) }
     else Object.assign(up, { busy: false, errors: r.errors, warnings: r.warnings, restored: r.restored })
   } catch (e) { Object.assign(up, { busy: false, errors: [e.message] }) }
   render()
@@ -1133,6 +1154,11 @@ async function checkDraft(quiet = false) {
   S.result = result
   renderSaveBar(); renderTabs(); markProblems()
 }
+/** Saved, but not everything is open: which output is not. */
+function downText(down) {
+  const names = down.map(k => (k === 'api' ? 'HTTP API' : L('Yerleşik MQTT sunucusu', 'Built-in MQTT server'))).join(', ')
+  return L(`Ayarlar kaydedildi, ama açılamayan çıkış var: ${names}`, `Settings saved, but an output could not open: ${names}`)
+}
 async function saveDraft() {
   if (S.saving) return
   clearTimeout(recheck); checks++
@@ -1144,8 +1170,9 @@ async function saveDraft() {
     if (r.ok) {
       await loadSettings(); await poll()
       // the first settings ever saved: the next thing to see is the values arriving
-      if (first) S.tab = 'status'
-      toast(L('Ayarlar kaydedildi; Connect yeni ayarlarla çalışıyor', 'Settings saved; Connect is running with the new settings'))
+      // and when an output could not open, the line that says why
+      if (first || r.down?.length) S.tab = 'status'
+      toast(r.down?.length ? downText(r.down) : L('Ayarlar kaydedildi; Connect yeni ayarlarla çalışıyor', 'Settings saved; Connect is running with the new settings'))
     }
   } catch (e) { S.result = { ok: false, errors: [e.message], warnings: [] } }
   S.saving = false

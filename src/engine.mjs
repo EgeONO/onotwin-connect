@@ -6,6 +6,7 @@
 // engine started before that would send the same energy buckets twice.
 import { L } from './lang.mjs'
 import { createOnoOutput } from './onoOutput.mjs'
+import { keepOutput } from './keepOutput.mjs'
 
 const stamp = () => new Date().toISOString()
 
@@ -29,9 +30,10 @@ const STARTERS = {
  * @param {(ctx: string, msg: string) => void} o.log
  * @param {(msg: string) => void} o.say
  * @returns {Promise<{ status: () => object, latest: Map, stop: () => Promise<void> }>}
- *          Rejects when it cannot start (the broker's port is taken); nothing is left running.
+ *          Rejects when it cannot start; nothing is left running. An output whose port is taken is
+ *          no reason not to start: it is down alone and tried again every `retryMs` (keepOutput.mjs).
  */
-export async function startEngine({ config, dataDir, version, log, say }) {
+export async function startEngine({ config, dataDir, version, log, say, retryMs }) {
   const { tagSources, tags, local, api, publish, database, ono, plant } = config
   const sendable = ono.enabled ? ono.machines.filter(m => !m.missing.length) : []
   const startedAt = stamp()
@@ -40,17 +42,24 @@ export async function startEngine({ config, dataDir, version, log, say }) {
   // The broker and the MQTT client are loaded only when something needs them: a collector that
   // reads a MES alone runs without them.
   let broker = null
-  if (local.enabled) broker = await (await import('./localBroker.mjs')).startLocalBroker({ local, log })
+  if (local.enabled) {
+    const { startLocalBroker } = await import('./localBroker.mjs')
+    broker = await keepOutput({
+      ctx: 'LOCAL', name: L('Yerleşik MQTT sunucusu', 'Built-in MQTT server'), log, say, retryMs,
+      start: () => startLocalBroker({ local, log }),
+      // opened late: what was read until now, for those who connect from now on
+      onOpen: b => { for (const [id, r] of latest) b.publish(id, r.value, r.at) },
+    })
+  }
 
   // The values over HTTP: the same last readings, for a program that asks instead of subscribing.
   let http = null
   if (api?.enabled) {
-    try {
-      http = await (await import('./valuesApi.mjs')).startValuesApi({ api, tagIds: tags.map(t => t.id), latest, version, log })
-    } catch (e) {
-      await broker?.stop().catch(() => {})   // nothing stays open behind a failed start
-      throw e
-    }
+    const { startValuesApi } = await import('./valuesApi.mjs')
+    http = await keepOutput({
+      ctx: 'API', name: 'HTTP API', log, say, retryMs,
+      start: () => startValuesApi({ api, tagIds: tags.map(t => t.id), latest, version, log }),
+    })
   }
 
   // The MQTT server somewhere else. It connects on its own time: an address that does not answer
@@ -81,7 +90,7 @@ export async function startEngine({ config, dataDir, version, log, say }) {
 
   function onReading(tagId, value, at) {
     latest.set(tagId, { value, at })
-    broker?.publish(tagId, value, at)
+    broker?.now()?.publish(tagId, value, at)
     outside?.publish(tagId, value, at)
     table?.write(tagId, value, at)
   }
@@ -90,7 +99,7 @@ export async function startEngine({ config, dataDir, version, log, say }) {
   // output until a fresh one comes, so a silent source is never sent on as a running machine.
   function onDrop(tagIds) {
     const had = tagIds.filter(id => latest.delete(id))
-    for (const id of had) { broker?.clear(id); outside?.clear(id) }
+    for (const id of had) { broker?.now()?.clear(id); outside?.clear(id) }
     table?.drop(had)   // one row with no value for each: the table says the value ended
   }
 
@@ -173,8 +182,8 @@ export async function startEngine({ config, dataDir, version, log, say }) {
         return { ...base, tags: run?.energyTags.length ?? 0, lastRoundAt: run?.energyLastRoundAt ?? null, errors, intervalMs: run?.energyIntervalMs ?? null }
       }),
       tags: tags.map(t => ({ id: t.id, source: t.source, ...(latest.get(t.id) ?? { value: undefined, at: null }), has: latest.has(t.id) })),
-      local: { enabled: local.enabled, host: local.host, port: broker?.port ?? local.port, prefix: local.prefix, password: !!local.username },
-      api: { enabled: !!api?.enabled, host: api?.host ?? null, port: http?.port ?? api?.port ?? null, key: !!api?.key },
+      local: { enabled: local.enabled, host: local.host, port: broker?.now()?.port ?? local.port, prefix: local.prefix, password: !!local.username, ...(broker?.status() ?? { open: false, error: null, since: null }) },
+      api: { enabled: !!api?.enabled, host: api?.host ?? null, port: http?.now()?.port ?? api?.port ?? null, key: !!api?.key, ...(http?.status() ?? { open: false, error: null, since: null }) },
       publish: { enabled: !!publish?.enabled, url: publish?.enabled ? publish.url : null, prefix: publish?.prefix ?? null, retain: publish?.retain !== false, ...(outside?.status() ?? { connected: false, error: null, since: null }) },
       database: { enabled: !!database?.enabled, host: database?.enabled ? database.host : null, port: database?.port ?? null, table: database?.table ?? null, ...(table?.status() ?? { connected: false, error: null, since: null, written: 0, waiting: 0, dropped: 0, refused: 0 }) },
       ono: {

@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { checkSource, checkSourceAndTag } from './config.mjs'
+import { isTaken } from './pagePort.mjs'
 
 const MAX_BODY = 1024 * 1024
 // the sources a connection test knows how to reach
@@ -173,9 +174,9 @@ export async function startPage({ controller, port, staticDir, recentLog = () =>
   })
 
   await new Promise((resolve, reject) => {
-    server.once('error', e => reject(e.code === 'EADDRINUSE'
-      ? new Error(L(`ekran açılamadı: 127.0.0.1:${port} başka bir program tarafından kullanılıyor; config.json içinde ui.port değerini değiştirin`, `the page could not open: 127.0.0.1:${port} is used by another program; change ui.port in config.json`))
-      : new Error(L(`ekran açılamadı: ${e.message}`, `the page could not open: ${e.message}`))))
+    server.once('error', e => reject(Object.assign(new Error(isTaken(e)
+      ? L(`ekran açılamadı: 127.0.0.1:${port} başka bir program tarafından kullanılıyor; config.json içinde ui.port değerini değiştirin`, `the page could not open: 127.0.0.1:${port} is used by another program; change ui.port in config.json`)
+      : L(`ekran açılamadı: ${e.message}`, `the page could not open: ${e.message}`)), { code: e.code })))
     server.listen(port, '127.0.0.1', resolve)
   })
   const actual = server.address().port

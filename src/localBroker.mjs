@@ -7,6 +7,7 @@ import { createServer } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
 import { Aedes } from 'aedes'
 import { localTopic } from './config.mjs'
+import { isTaken } from './pagePort.mjs'
 
 const same = (a, b) => {
   const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b ?? ''))
@@ -27,9 +28,9 @@ export async function startLocalBroker({ local, log = () => {} }) {
   const server = createServer(broker.handle)
   try {
     await new Promise((resolve, reject) => {
-      server.once('error', e => reject(e.code === 'EADDRINUSE'
-        ? new Error(L(`yerleşik sunucu açılamadı: ${local.host}:${local.port} başka bir program tarafından kullanılıyor; config.json içinde local.port değerini değiştirin`, `the built-in server could not open: ${local.host}:${local.port} is used by another program; change local.port in config.json`))
-        : new Error(L(`yerleşik sunucu açılamadı: ${e.message}`, `the built-in server could not open: ${e.message}`))))
+      server.once('error', e => reject(Object.assign(new Error(isTaken(e)
+        ? L(`yerleşik sunucu açılamadı: ${local.host}:${local.port} başka bir program tarafından kullanılıyor; Çıkışlar bölümünden başka bir port seçin (local.port)`, `the built-in server could not open: ${local.host}:${local.port} is used by another program; choose another port under Outputs (local.port)`)
+        : L(`yerleşik sunucu açılamadı: ${e.message}`, `the built-in server could not open: ${e.message}`)), { code: e.code })))
       server.listen(local.port, local.host, resolve)
     })
   } catch (e) {

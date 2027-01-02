@@ -19,6 +19,7 @@ import { L } from './lang.mjs'
 import http from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { isLoopback } from './config.mjs'
+import { isTaken } from './pagePort.mjs'
 
 const HEADERS = {
   'Cache-Control': 'no-store',
@@ -82,9 +83,9 @@ export async function startValuesApi({ api, tagIds, latest, version, log = () =>
   })
 
   await new Promise((resolve, reject) => {
-    server.once('error', e => reject(e.code === 'EADDRINUSE'
-      ? new Error(L(`HTTP API açılamadı: ${api.host}:${api.port} başka bir program tarafından kullanılıyor; config.json içinde api.port değerini değiştirin`, `the HTTP API could not open: ${api.host}:${api.port} is used by another program; change api.port in config.json`))
-      : new Error(L(`HTTP API açılamadı: ${e.message}`, `the HTTP API could not open: ${e.message}`))))
+    server.once('error', e => reject(Object.assign(new Error(isTaken(e)
+      ? L(`HTTP API açılamadı: ${api.host}:${api.port} başka bir program tarafından kullanılıyor; Çıkışlar bölümünden başka bir port seçin (api.port)`, `the HTTP API could not open: ${api.host}:${api.port} is used by another program; choose another port under Outputs (api.port)`)
+      : L(`HTTP API açılamadı: ${e.message}`, `the HTTP API could not open: ${e.message}`)), { code: e.code })))
     server.listen(api.port, api.host, resolve)
   })
   const port = server.address().port

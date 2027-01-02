@@ -55,7 +55,7 @@ npm install
 node collector.mjs
 ```
 
-Then open `http://127.0.0.1:18880` in a browser on the same computer. The setup page is where you add sources, pick tags and turn outputs on. It is in English and Turkish.
+Then open `http://127.0.0.1:18880` in a browser on the same computer. The setup page is where you add sources, pick tags and turn outputs on. It is in English and Turkish. If another program holds that port, the page opens on the next free one. The address is printed at the start, and `open/setup-page.html` beside the settings file always leads to it.
 
 | Command | What it does |
 |---|---|
@@ -72,6 +72,8 @@ The settings are one JSON file. `config.example.json` shows its shape. Addresses
 | Setup page | `127.0.0.1:18880` |
 | Built-in MQTT server | `127.0.0.1:18883` |
 | HTTP API | `127.0.0.1:18884` |
+
+When another program holds one of these ports, the rest goes on. The setup page moves to the next free port. An output stays closed, the page says which one and why, and Connect tries it again every ten seconds.
 
 Everything listens on the computer itself by default. To let other computers on the network read the values, you change the host of an output in its settings. Connect then asks for a password on the MQTT server and a key on the HTTP API. Neither of those two connections is encrypted, so open them only on a network you trust. The setup page is never opened to the network.
 
